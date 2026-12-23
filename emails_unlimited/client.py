@@ -76,7 +76,7 @@ class Client:
 
         headers = {"Authorization": f"Bearer {self._key}", "Api-Version": API_VERSION,
                    "Accept": "application/json, application/problem+json",
-                   "User-Agent": f"platform-python/0.1.0 (Python {platform.python_version()})"}
+                   "User-Agent": f"platform-python/0.2.0 (Python {platform.python_version()})"}
         body = key = None
         if method == "POST":
             key = str(uuid.uuid4()) if idempotency_key is None else _header(idempotency_key)
@@ -108,7 +108,11 @@ class Client:
                 if 200 <= response.status < 300:
                     if payload.get("ok") is not True or payload.get("operation") != operation or "data" not in payload:
                         raise InvalidResponseError(f"Unexpected response for {operation}", key)
-                    return payload["data"]
+                    result = payload["data"]
+                    if operation == "contacts.create" and "properties" in data:
+                        if not isinstance(result, dict) or not isinstance(result.get("properties"), dict):
+                            raise InvalidResponseError("Server did not return contact properties", key)
+                    return result
                 delay = _delay(response.getheader("Retry-After"))
                 if attempt == 2 or (response.status != 429 and response.status < 500) or (delay or 0) > 30:
                     raise APIError(response.status, payload, key, delay)
@@ -122,9 +126,10 @@ class Contacts:
         self._client = client
 
     def upsert(self, *, email: str, first_name=None, last_name=None, country=None, tags=None,
-               signup_source=None, email_consent_status=None, idempotency_key=None) -> dict:
+               signup_source=None, email_consent_status=None, properties: dict | None = None,
+               idempotency_key=None) -> dict:
         fields = dict(email=email, first_name=first_name, last_name=last_name, country=country,
-                      tags=tags, signup_source=signup_source, email_consent_status=email_consent_status)
+                      tags=tags, signup_source=signup_source, email_consent_status=email_consent_status, properties=properties)
         return self._client.call("contacts.create", {k: v for k, v in fields.items() if v is not None},
                                  idempotency_key=idempotency_key)
 
